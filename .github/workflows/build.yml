@@ -52,8 +52,9 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
             bc bison build-essential clang dwarves file flex gawk g++-multilib \
-            gettext git libelf-dev libncurses-dev libssl-dev python3-setuptools \
-            rsync swig time unzip wget zlib1g-dev zstd
+            gettext git libelf-dev libncurses-dev libssl-dev \
+            python3-pyelftools python3-setuptools rsync swig time unzip wget zlib1g-dev zstd
+          python3 -c 'import elftools'
 
       - name: Clone OpenWrt source
         env:
