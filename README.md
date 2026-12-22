@@ -1,12 +1,32 @@
 # NanoPi R5S · OpenWrt 25.12
 
-基于 OpenWrt `v25.12.7`（Rockchip ARMv8、Linux 6.12），使用 SquashFS，根分区大小为 1024 MiB。内置中文 LuCI、Honk 所需内核模块，以及 [lauyv APK 源](https://github.com/lauyv/apk-repository)的公钥和 `latest/aarch64_generic` 地址。Honk 需刷机后安装。
+基于 OpenWrt `v25.12.7`（`rockchip/armv8`、Linux 6.12），为 NanoPi R5S 预配置 Honk 所需的内核功能和软件源。**Honk 需刷机后安装。**
+
+## 与 OpenWrt 官方固件的区别
+
+下表对比 [OpenWrt 25.12.7 官方 R5S 镜像](https://downloads.openwrt.org/releases/25.12.7/targets/rockchip/armv8/)和本仓库的默认构建。官方软件包以[发布清单](https://downloads.openwrt.org/releases/25.12.7/targets/rockchip/armv8/openwrt-25.12.7-rockchip-armv8.manifest)为准，内核选项参考[上游默认配置](https://github.com/openwrt/openwrt/blob/v25.12.7/config/Config-kernel.in)。
+
+| 项目 | 官方固件 | 本仓库 |
+| --- | --- | --- |
+| 镜像格式 | 提供 SquashFS 和 ext4 | 仅构建 SquashFS |
+| 根分区 | 104 MiB | 1024 MiB，增加 920 MiB 用于安装软件和存放数据 |
+| 内核 BTF | 默认关闭 | 关闭精简调试信息，启用原生 BTF，供 eBPF CO-RE 程序使用 |
+| 内核跟踪 | 默认未启用 ftrace 和 BPF 事件跟踪 | 启用动态 ftrace、Kprobes、BPF 事件和性能事件 |
+| NETKIT | 默认关闭 | 将 `CONFIG_NETKIT=y` 写入 Rockchip 内核配置 |
+| cgroup 与网络命名空间 | 默认支持 cgroup BPF 和网络命名空间 | 保留这些功能，并在构建时检查 `CGROUP_BPF` 和 `NET_NS` |
+| Honk 内核模块 | 未预装右列模块 | 预装 `kmod-veth`、`kmod-sched-core`、`kmod-sched-bpf`、`kmod-nft-queue`，后者自动引入 `kmod-nfnetlink-queue` |
+| 透明代理与网络诊断 | 未预装右列模块 | 预装 `kmod-tun`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-inet-diag`、`kmod-netlink-diag` |
+| CAKE 流量整形 | 未预装右列模块 | 预装 `kmod-ifb` 和 `kmod-sched-cake`，需自行配置流量整形规则 |
+| LuCI | 已含 `luci-ssl`，未预装简体中文语言包 | 保留 `luci-ssl`，预装简体中文语言包 |
+| APK 软件源 | 使用官方源，已含 `apk-mbedtls` 和 `ca-bundle` | 保留官方源，另添加 [lauyv APK 源](https://github.com/lauyv/apk-repository)的 `latest/aarch64_generic` 通道及签名公钥 |
+
+自编译内核的 ABI 可能与官方内核不同。补装 `kmod-*` 时，优先使用同次构建的 `rockchip-armv8-kmods.tar.gz` 中的模块。
 
 ## 构建与下载
 
 在 GitHub Actions 中选择 **Build OpenWrt 25.12 for NanoPi R5S (BTF)**，点击 **Run workflow**。
 
-- `openwrt_ref` 默认使用上述标签。其他分支须兼容 Rockchip 的 Linux 6.12 配置。
+- `openwrt_ref` 默认使用 `v25.12.7`。其他分支须兼容 Rockchip 的 Linux 6.12 配置。
 - `publish_release` 默认开启。关闭后仍可从 Actions 下载构建产物，保留 14 天。
 
 下载全部附件并放在同一目录，执行 `sha256sum -c sha256sums`。刷机使用 `*nanopi-r5s-squashfs-sysupgrade.img.gz`。其余附件包括软件包清单、构建配置和同次构建的内核模块备份。
