@@ -1,0 +1,8 @@
+.DS_Store
+openwrt/
+build/
+bin/
+*.img
+*.img.gz
+*.apk
+*.log

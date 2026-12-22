@@ -1,0 +1,167 @@
+name: Build OpenWrt 25.12 for NanoPi R5S (BTF)
+
+on:
+  workflow_dispatch:
+    inputs:
+      openwrt_ref:
+        description: "OpenWrt Git tag or branch (e.g. v25.12.7 or openwrt-25.12)"
+        required: true
+        default: "v25.12.7"
+        type: string
+      publish_release:
+        description: "Publish firmware to GitHub Releases"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free disk space
+        run: |
+          df -h
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/local/lib/android \
+            /usr/local/.ghcup
+          sudo docker image prune --all --force || true
+          sudo apt-get clean
+          df -h
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential clang dwarves file flex gawk g++-multilib \
+            gettext git libelf-dev libncurses-dev libssl-dev python3-setuptools \
+            rsync swig time unzip wget zlib1g-dev zstd
+
+      - name: Clone OpenWrt source
+        env:
+          OPENWRT_REF: ${{ inputs.openwrt_ref }}
+        run: |
+          git clone --depth=1 --branch "${OPENWRT_REF}" https://github.com/openwrt/openwrt.git openwrt
+          git -C openwrt log -1 --oneline
+
+      - name: Update and install feeds
+        working-directory: openwrt
+        run: |
+          ./scripts/feeds update -a
+          ./scripts/feeds install -a
+
+      - name: Apply configuration and custom files
+        run: |
+          cp config/r5s.config openwrt/.config
+          bash scripts/customize.sh openwrt
+          make -C openwrt defconfig
+          bash scripts/verify-config.sh openwrt/.config
+
+      - name: Cache OpenWrt downloads
+        uses: actions/cache@v4
+        with:
+          path: openwrt/dl
+          key: openwrt-dl-${{ inputs.openwrt_ref }}-${{ hashFiles('config/r5s.config') }}
+          restore-keys: |
+            openwrt-dl-${{ inputs.openwrt_ref }}-
+            openwrt-dl-
+
+      - name: Download and build firmware
+        working-directory: openwrt
+        run: |
+          make download -j8
+          make -j"$(nproc)" || make -j1 V=s
+
+      - name: Verify compiled kernel BTF and Honk features
+        run: |
+          kernels=(openwrt/build_dir/target-aarch64_generic_musl/linux-rockchip_armv8/linux-*/vmlinux)
+          if [[ ${#kernels[@]} != 1 || ! -s ${kernels[0]} ]]; then
+            echo "Expected one compiled R5S kernel" >&2
+            exit 1
+          fi
+          VMLINUX=${kernels[0]}
+          KERNEL_BUILD_DIR=${VMLINUX%/*}
+          KERNEL_DOTCONFIG="$KERNEL_BUILD_DIR/.config"
+
+          echo "==> Checking BTF section in ${VMLINUX}"
+          readelf -S "${VMLINUX}" | grep -E '\.BTF\b'
+
+          echo "==> Checking Honk kernel features in ${KERNEL_DOTCONFIG}"
+          for sym in \
+            CONFIG_BPF=y \
+            CONFIG_BPF_SYSCALL=y \
+            CONFIG_BPF_JIT=y \
+            CONFIG_CGROUP_BPF=y \
+            CONFIG_NET_SCHED=y \
+            CONFIG_NET_CLS_ACT=y \
+            CONFIG_NET_XGRESS=y \
+            CONFIG_NET_NS=y \
+            CONFIG_NETKIT=y \
+            CONFIG_DEBUG_INFO_BTF=y \
+            CONFIG_FUNCTION_TRACER=y \
+            CONFIG_DYNAMIC_FTRACE=y; do
+            grep -qxF "${sym}" "${KERNEL_DOTCONFIG}" || {
+              echo "ERROR: Missing kernel option in final kernel .config: ${sym}" >&2
+              exit 1
+            }
+          done
+
+          KERNEL_DIR="$(basename "${KERNEL_BUILD_DIR}")"
+          echo "KERNEL_VERSION=${KERNEL_DIR#linux-}" >> "${GITHUB_ENV}"
+
+      - name: Verify and package firmware
+        run: |
+          target=openwrt/bin/targets/rockchip/armv8
+          root=openwrt/build_dir/target-aarch64_generic_musl/root-rockchip
+          for file in etc/apk/keys/apk-repository.pem etc/apk/repositories.d/customfeeds.list; do
+            cmp "files/$file" "$root/$file"
+          done
+
+          manifests=("$target"/*.manifest)
+          [[ ${#manifests[@]} == 1 && -s ${manifests[0]} ]] || { echo "Expected one package manifest"; exit 1; }
+          for pkg in apk-mbedtls luci-i18n-base-zh-cn $(sed -n 's/^CONFIG_PACKAGE_\(kmod-.*\)=y$/\1/p' config/r5s.config); do
+            grep -q "^$pkg " "${manifests[0]}" || { echo "Missing package: $pkg"; exit 1; }
+          done
+
+          mkdir release_assets
+          cp "$target"/*nanopi-r5s-squashfs-sysupgrade.img.gz "${manifests[0]}" release_assets/
+          cp "$target/config.buildinfo" release_assets/ || cp openwrt/.config release_assets/config.buildinfo
+          tar -czf release_assets/rockchip-armv8-kmods.tar.gz -C "$target" packages
+          (cd release_assets && sha256sum * > sha256sums)
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: openwrt-r5s-${{ github.run_number }}-btf
+          path: release_assets/*
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: ${{ inputs.publish_release }}
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: r5s-${{ github.run_number }}-${{ github.run_attempt }}
+          name: OpenWrt ${{ inputs.openwrt_ref }} NanoPi R5S (BTF)
+          body: |
+            Linux ${{ env.KERNEL_VERSION }} · SquashFS · LuCI 简体中文
+            已检查内核 BTF 段、NETKIT 和 Honk 所需的内核模块清单。
+            刷机后请按 [README](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/README.md) 验证运行环境并安装 Honk。
+          files: release_assets/*
