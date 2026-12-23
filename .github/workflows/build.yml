@@ -31,7 +31,7 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Free disk space
         run: |
@@ -77,7 +77,7 @@ jobs:
           bash scripts/verify-config.sh openwrt/.config
 
       - name: Cache OpenWrt downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: openwrt/dl
           key: openwrt-dl-${{ inputs.openwrt_ref }}-${{ hashFiles('config/r5s.config') }}
@@ -155,7 +155,7 @@ jobs:
           (cd release_assets && sha256sum * > sha256sums)
 
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: openwrt-r5s-${{ github.run_number }}-btf
           path: release_assets/*
@@ -163,7 +163,7 @@ jobs:
 
       - name: Publish GitHub Release
         if: ${{ inputs.publish_release }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           tag_name: r5s-${{ github.run_number }}-${{ github.run_attempt }}
           name: OpenWrt ${{ inputs.openwrt_ref }} NanoPi R5S (BTF)
