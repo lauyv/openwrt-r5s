@@ -136,7 +136,9 @@ jobs:
           root=openwrt/build_dir/target-aarch64_generic_musl/root-rockchip
           cmp openwrt/files/bin/config_generate "$root/bin/config_generate"
           test -x "$root/bin/config_generate"
-          for file in etc/apk/keys/apk-repository.pem etc/apk/repositories.d/customfeeds.list; do
+          test -x "$root/etc/init.d/r5s-cpufreq"
+          test -L "$root/etc/rc.d/S15r5s-cpufreq"
+          for file in etc/init.d/r5s-cpufreq etc/apk/keys/apk-repository.pem etc/apk/repositories.d/customfeeds.list; do
             cmp "files/$file" "$root/$file"
           done
 

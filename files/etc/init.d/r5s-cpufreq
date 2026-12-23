@@ -1,0 +1,16 @@
+#!/bin/sh /etc/rc.common
+
+START=15
+
+start() {
+	local policy=/sys/devices/system/cpu/cpufreq/policy0
+	local target=816000
+
+	[ -w "$policy/scaling_min_freq" ] || return 0
+	[ -r "$policy/scaling_available_frequencies" ] || return 0
+	grep -qw "$target" "$policy/scaling_available_frequencies" || return 0
+	[ "$(cat "$policy/scaling_max_freq")" -ge "$target" ] || return 0
+	[ "$(cat "$policy/scaling_min_freq")" -lt "$target" ] || return 0
+
+	echo "$target" > "$policy/scaling_min_freq"
+}

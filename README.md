@@ -20,6 +20,7 @@
 | 连接跟踪 | 基础连接跟踪 | 预装 `kmod-nf-conntrack-netlink`，命令行工具 `conntrack` 按需安装 |
 | WireGuard / NetBird | 未预装 WireGuard 内核模块 | 预装 `kmod-wireguard`，NetBird 客户端按需安装 |
 | LuCI | 已含 `luci-ssl`，未预装简体中文语言包 | 保留 `luci-ssl`，预装简体中文语言包 |
+| CPU 调频 | 默认使用 `schedutil` | 启动时将低于 816 MHz 的最低频率调至 816 MHz，保留调频策略和最高频率 |
 | 时区与校时 | UTC，使用 OpenWrt NTP 池，接受 DHCP 下发的时间服务器 | 上海（`Asia/Shanghai`，UTC+8），仅启用 NTP 客户端，使用[预设的四个服务器](config/time-defaults.patch)，不接受 DHCP 下发的时间服务器 |
 | APK 软件源 | 使用官方源，已含 `apk-mbedtls` 和 `ca-bundle` | 保留官方源，另添加 [lauyv APK 源](https://github.com/lauyv/apk-repository)的 `latest/aarch64_generic` 通道及签名公钥 |
 
@@ -53,6 +54,17 @@ cat /sys/fs/cgroup/cgroup.controllers
 apk update
 apk add luci-app-honk
 ```
+
+## CPU 调频
+
+查看 CPU 调频策略、最低频率和最高频率（频率单位为 kHz）。
+
+```sh
+cd /sys/devices/system/cpu/cpufreq/policy0
+cat scaling_governor scaling_min_freq scaling_max_freq
+```
+
+如需恢复内核默认值，执行 `/etc/init.d/r5s-cpufreq disable` 后重启。若系统不支持 816 MHz 或最高频率低于该值，脚本会跳过调整。
 
 ## 按需安装 NetBird
 
