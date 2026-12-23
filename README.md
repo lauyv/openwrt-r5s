@@ -33,7 +33,19 @@
 - `openwrt_ref` 默认使用 `v25.12.7`。其他分支须兼容 Rockchip 的 Linux 6.12 配置。
 - `publish_release` 默认开启。关闭后仍可从 Actions 下载构建产物，保留 14 天。
 
-下载全部附件并放在同一目录，执行 `sha256sum -c sha256sums`。刷机使用 `*nanopi-r5s-squashfs-sysupgrade.img.gz`。其余附件包括软件包清单、构建配置和同次构建的内核模块备份。
+工作流分别缓存源码下载和编译结果。编译缓存使用 ccache，容量上限为 1 GiB，仅在同一运行器架构和 OpenWrt 源码提交下复用。可在 Actions 运行摘要中查看缓存命中情况和磁盘占用。并行编译失败后会自动单线程重试。若构建最终失败，已生成的下载、编译和重试日志会作为附件保留 7 天。
+
+只有发布任务具有仓库写权限。发布前会重新下载本次构建的附件并核验 SHA-256，发布标签指向触发构建的仓库提交。
+
+下载全部附件并放在同一目录，执行 `sha256sum -c sha256sums`。刷机使用 `*nanopi-r5s-squashfs-sysupgrade.img.gz`。排查问题时可对照同次构建的文件。
+
+| 文件 | 用途 |
+| --- | --- |
+| `firmware-info.txt` | 查看固件仓库提交、OpenWrt 提交、内核版本及构建链接 |
+| `config.buildinfo`、`feeds.buildinfo`、`version.buildinfo` | 核对构建选项、软件源提交及 OpenWrt 版本 |
+| `profiles.json`、`*.manifest` | 查看设备镜像信息和软件包清单 |
+| `kernel.config`、`kernel.vermagic` | 查看最终内核配置及 OpenWrt 为内核模块生成的配置哈希 |
+| `rockchip-armv8-kmods.tar.gz` | 获取同次编译的内核模块备份 |
 
 构建时会核对 [R5S 配置](config/r5s.config)、内核 BTF 段和 NETKIT 等选项，并检查软件包清单及根文件系统中的 APK 公钥和源地址。
 

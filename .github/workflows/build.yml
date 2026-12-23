@@ -15,7 +15,7 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -25,13 +25,22 @@ jobs:
   build:
     runs-on: ubuntu-24.04
 
+    outputs:
+      kernel: ${{ steps.kernel.outputs.version }}
+      artifact: ${{ steps.assets.outputs.artifact-id }}
+    env:
+      CCACHE_MAXSIZE: 1G
+      CCACHE_COMPILERCHECK: content
+
     defaults:
       run:
         shell: bash
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Free disk space
         run: |
@@ -57,11 +66,13 @@ jobs:
           python3 -c 'import elftools'
 
       - name: Clone OpenWrt source
+        id: source
         env:
           OPENWRT_REF: ${{ inputs.openwrt_ref }}
         run: |
           git clone --depth=1 --branch "${OPENWRT_REF}" https://github.com/openwrt/openwrt.git openwrt
           git -C openwrt log -1 --oneline
+          echo "commit=$(git -C openwrt rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Update and install feeds
         working-directory: openwrt
@@ -72,26 +83,59 @@ jobs:
       - name: Apply configuration and custom files
         run: |
           cp config/r5s.config openwrt/.config
+          printf '\nCONFIG_DEVEL=y\nCONFIG_CCACHE=y\n' >> openwrt/.config
           bash scripts/customize.sh openwrt
           make -C openwrt defconfig
           bash scripts/verify-config.sh openwrt/.config
+          grep -Fxq CONFIG_CCACHE=y openwrt/.config
 
       - name: Cache OpenWrt downloads
-        uses: actions/cache@v6
+        id: downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: openwrt/dl
-          key: openwrt-dl-${{ inputs.openwrt_ref }}-${{ hashFiles('config/r5s.config') }}
+          key: openwrt-dl-${{ steps.source.outputs.commit }}-${{ hashFiles('openwrt/.config') }}
           restore-keys: |
-            openwrt-dl-${{ inputs.openwrt_ref }}-
+            openwrt-dl-${{ steps.source.outputs.commit }}-
             openwrt-dl-
+
+      - name: Cache compiled objects
+        id: objects
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: openwrt/.ccache
+          key: r5s-ccache-${{ runner.arch }}-${{ steps.source.outputs.commit }}-${{ hashFiles('openwrt/.config') }}
+          restore-keys: |
+            r5s-ccache-${{ runner.arch }}-${{ steps.source.outputs.commit }}-
 
       - name: Download and build firmware
         working-directory: openwrt
         run: |
-          make download -j8
-          make -j"$(nproc)" || make -j1 V=s
+          make download -j8 2>&1 | tee ../download.log
+          if ! make -j"$(nproc)" 2>&1 | tee ../build.log; then
+            echo "::warning::Parallel build failed, retrying with verbose output"
+            make -j1 V=s 2>&1 | tee ../retry.log
+          fi
+
+      - name: Summarize build caches
+        if: always() && steps.objects.outcome == 'success'
+        run: |
+          {
+            echo '### OpenWrt build'
+            echo 'OpenWrt commit `${{ steps.source.outputs.commit }}`'
+            echo 'Exact download cache hit `${{ steps.downloads.outputs.cache-hit || 'false' }}`'
+            echo 'Exact compiler cache hit `${{ steps.objects.outputs.cache-hit || 'false' }}`'
+            echo '```'
+            du -sh openwrt/dl openwrt/.ccache 2>/dev/null || true
+            df -h .
+            if [[ -x openwrt/staging_dir/host/bin/ccache ]]; then
+              CCACHE_DIR="$PWD/openwrt/.ccache" openwrt/staging_dir/host/bin/ccache -s
+            fi
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Verify compiled kernel BTF and Honk features
+        id: kernel
         run: |
           kernels=(openwrt/build_dir/target-aarch64_generic_musl/linux-rockchip_armv8/linux-*/vmlinux)
           if [[ ${#kernels[@]} != 1 || ! -s ${kernels[0]} ]]; then
@@ -128,7 +172,10 @@ jobs:
           done
 
           KERNEL_DIR="$(basename "${KERNEL_BUILD_DIR}")"
-          echo "KERNEL_VERSION=${KERNEL_DIR#linux-}" >> "${GITHUB_ENV}"
+          echo "version=${KERNEL_DIR#linux-}" >> "$GITHUB_OUTPUT"
+          mkdir release_assets
+          cp "$KERNEL_DOTCONFIG" release_assets/kernel.config
+          cp "$KERNEL_BUILD_DIR/.vermagic" release_assets/kernel.vermagic
 
       - name: Verify and package firmware
         run: |
@@ -148,27 +195,70 @@ jobs:
             grep -q "^$pkg " "${manifests[0]}" || { echo "Missing package: $pkg"; exit 1; }
           done
 
-          mkdir release_assets
-          cp "$target"/*nanopi-r5s-squashfs-sysupgrade.img.gz "${manifests[0]}" release_assets/
-          cp "$target/config.buildinfo" release_assets/ || cp openwrt/.config release_assets/config.buildinfo
+          images=("$target"/*nanopi-r5s-squashfs-sysupgrade.img.gz)
+          [[ ${#images[@]} == 1 && -s ${images[0]} ]] || { echo "Expected one R5S image"; exit 1; }
+          gzip -t "${images[0]}"
+          cp "${images[0]}" "${manifests[0]}" release_assets/
+          cp "$target"/{config.buildinfo,feeds.buildinfo,version.buildinfo,profiles.json} release_assets/
+          {
+            echo "Firmware commit: $GITHUB_SHA"
+            echo "OpenWrt commit: ${{ steps.source.outputs.commit }}"
+            echo "Kernel: ${{ steps.kernel.outputs.version }}"
+            echo "Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          } > release_assets/firmware-info.txt
           tar -czf release_assets/rockchip-armv8-kmods.tar.gz -C "$target" packages
           (cd release_assets && sha256sum * > sha256sums)
 
       - name: Upload workflow artifacts
-        uses: actions/upload-artifact@v7
+        id: assets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openwrt-r5s-${{ github.run_number }}-btf
           path: release_assets/*
           retention-days: 14
+          if-no-files-found: error
+          compression-level: 0
+          overwrite: true
+
+      - name: Upload failure diagnostics
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: r5s-logs-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            download.log
+            build.log
+            retry.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+  publish:
+    needs: build
+    if: inputs.publish_release
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified build
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.build.outputs.artifact }}
+          merge-multiple: true
+          path: release_assets
+
+      - name: Verify release checksums
+        working-directory: release_assets
+        run: sha256sum --strict -c sha256sums
 
       - name: Publish GitHub Release
-        if: ${{ inputs.publish_release }}
-        uses: softprops/action-gh-release@v3
+        uses: softprops/action-gh-release@b8fc24e13ab96efed5a0dd7ec0e96411a26065e3 # v3.1.0
         with:
+          target_commitish: ${{ github.sha }}
+          fail_on_unmatched_files: true
           tag_name: r5s-${{ github.run_number }}-${{ github.run_attempt }}
           name: OpenWrt ${{ inputs.openwrt_ref }} NanoPi R5S (BTF)
           body: |
-            Linux ${{ env.KERNEL_VERSION }} · SquashFS · LuCI 简体中文
+            Linux ${{ needs.build.outputs.kernel }} · SquashFS · LuCI 简体中文
             已检查内核 BTF 段、NETKIT 和 Honk 所需的内核模块清单。
             刷机后请按 [README](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/README.md) 验证运行环境并安装 Honk。
           files: release_assets/*
