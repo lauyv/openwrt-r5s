@@ -197,7 +197,8 @@ jobs:
 
           images=("$target"/*nanopi-r5s-squashfs-sysupgrade.img.gz)
           [[ ${#images[@]} == 1 && -s ${images[0]} ]] || { echo "Expected one R5S image"; exit 1; }
-          gzip -t "${images[0]}"
+          # Rockchip appends sysupgrade metadata after gzip. Strip it only on stdout.
+          openwrt/staging_dir/host/bin/fwtool -i /dev/null -T "${images[0]}" | gzip -t
           cp "${images[0]}" "${manifests[0]}" release_assets/
           cp "$target"/{config.buildinfo,feeds.buildinfo,version.buildinfo,profiles.json} release_assets/
           {
