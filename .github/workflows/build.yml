@@ -116,6 +116,8 @@ jobs:
             CONFIG_NET_XGRESS=y \
             CONFIG_NET_NS=y \
             CONFIG_NETKIT=y \
+            CONFIG_NF_CONNTRACK_EVENTS=y \
+            CONFIG_NF_CT_NETLINK=m \
             CONFIG_DEBUG_INFO_BTF=y \
             CONFIG_FUNCTION_TRACER=y \
             CONFIG_DYNAMIC_FTRACE=y; do

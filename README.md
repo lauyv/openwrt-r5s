@@ -17,6 +17,7 @@
 | Honk 内核模块 | 未预装右列模块 | 预装 `kmod-veth`、`kmod-sched-core`、`kmod-sched-bpf`、`kmod-nft-queue`，后者自动引入 `kmod-nfnetlink-queue` |
 | 透明代理与网络诊断 | 未预装右列模块 | 预装 `kmod-tun`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-inet-diag`、`kmod-netlink-diag` |
 | CAKE 流量整形 | 未预装右列模块 | 预装 `kmod-ifb` 和 `kmod-sched-cake`，需自行配置流量整形规则 |
+| 连接跟踪 | 基础连接跟踪 | 预装 `kmod-nf-conntrack-netlink`，命令行工具 `conntrack` 按需安装 |
 | LuCI | 已含 `luci-ssl`，未预装简体中文语言包 | 保留 `luci-ssl`，预装简体中文语言包 |
 | 时区与校时 | UTC，使用 OpenWrt NTP 池，接受 DHCP 下发的时间服务器 | 上海（`Asia/Shanghai`，UTC+8），仅启用 NTP 客户端，使用[预设的四个服务器](config/time-defaults.patch)，不接受 DHCP 下发的时间服务器 |
 | APK 软件源 | 使用官方源，已含 `apk-mbedtls` 和 `ca-bundle` | 保留官方源，另添加 [lauyv APK 源](https://github.com/lauyv/apk-repository)的 `latest/aarch64_generic` 通道及签名公钥 |
@@ -51,3 +52,14 @@ cat /sys/fs/cgroup/cgroup.controllers
 apk update
 apk add luci-app-honk
 ```
+
+## 连接跟踪
+
+需要排查网络问题时，通过 SSH 安装命令行工具。
+
+```sh
+apk update
+apk add conntrack
+```
+
+用 `conntrack -L` 查看连接，或用 `conntrack -E` 监听新建和销毁事件，按 Ctrl+C 停止。
