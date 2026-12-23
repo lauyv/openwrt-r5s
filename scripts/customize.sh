@@ -40,5 +40,12 @@ grep -Fxq CONFIG_NETKIT=y "$KERNEL_CFG"
 
 mkdir -p "$OPENWRT_DIR/files"
 cp -a "$REPO_ROOT/files/." "$OPENWRT_DIR/files/"
+
+# Only change defaults used when /etc/config/system is first generated.
+mkdir -p "$OPENWRT_DIR/files/bin"
+cp "$OPENWRT_DIR/package/base-files/files/bin/config_generate" "$OPENWRT_DIR/files/bin/"
+patch -d "$OPENWRT_DIR/files/bin" -p1 -F0 -f < "$REPO_ROOT/config/time-defaults.patch"
+chmod 0755 "$OPENWRT_DIR/files/bin/config_generate"
+
 chmod 0644 "$OPENWRT_DIR/files/etc/apk/keys/apk-repository.pem" \
   "$OPENWRT_DIR/files/etc/apk/repositories.d/customfeeds.list"

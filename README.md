@@ -18,6 +18,7 @@
 | 透明代理与网络诊断 | 未预装右列模块 | 预装 `kmod-tun`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-inet-diag`、`kmod-netlink-diag` |
 | CAKE 流量整形 | 未预装右列模块 | 预装 `kmod-ifb` 和 `kmod-sched-cake`，需自行配置流量整形规则 |
 | LuCI | 已含 `luci-ssl`，未预装简体中文语言包 | 保留 `luci-ssl`，预装简体中文语言包 |
+| 时区与校时 | UTC，使用 OpenWrt NTP 池，接受 DHCP 下发的时间服务器 | 上海（`Asia/Shanghai`，UTC+8），仅启用 NTP 客户端，使用[预设的四个服务器](config/time-defaults.patch)，不接受 DHCP 下发的时间服务器 |
 | APK 软件源 | 使用官方源，已含 `apk-mbedtls` 和 `ca-bundle` | 保留官方源，另添加 [lauyv APK 源](https://github.com/lauyv/apk-repository)的 `latest/aarch64_generic` 通道及签名公钥 |
 
 自编译内核的 ABI 可能与官方内核不同。补装 `kmod-*` 时，优先使用同次构建的 `rockchip-armv8-kmods.tar.gz` 中的模块。
@@ -34,6 +35,8 @@
 构建时会核对 [R5S 配置](config/r5s.config)、内核 BTF 段和 NETKIT 等选项，并检查软件包清单及根文件系统中的 APK 公钥和源地址。
 
 ## 刷机后验证与安装
+
+全新刷机或恢复出厂设置后，默认使用 `ntp.ntsc.ac.cn`、`ntp.tencent.com`、`ntp.aliyun.com`、 和 `ntp1.aliyun.com`。保留配置升级会沿用已有的时区和 NTP 设置，可在 LuCI 的「系统 → 系统」中修改。
 
 通过 SSH 登录，确认 BTF 文件存在且能读取 cgroup v2 控制器列表。
 
