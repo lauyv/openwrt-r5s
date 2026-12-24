@@ -18,6 +18,7 @@
 | 透明代理与网络诊断 | 未预装右列模块 | 预装 `kmod-tun`、`kmod-nft-tproxy`、`kmod-nft-socket`、`kmod-inet-diag`、`kmod-netlink-diag` |
 | CAKE 流量整形 | 未预装右列模块 | 预装 `kmod-ifb` 和 `kmod-sched-cake`，需自行配置流量整形规则 |
 | 连接跟踪 | 基础连接跟踪 | 预装 `kmod-nf-conntrack-netlink`，命令行工具 `conntrack` 按需安装 |
+| FullCone NAT | 未支持 FullCone NAT | 基于 Linux 6.12 与 `nftables`/`firewall4` 集成 `kmod-nft-fullcone`（含多订阅者 conntrack 事件链补丁，与 `nf_conntrack_netlink` 共存），默认启用 IPv4 FullCone NAT，可在 LuCI 中开关 |
 | WireGuard / NetBird | 未预装 WireGuard 内核模块 | 预装 `kmod-wireguard`，NetBird 客户端按需安装 |
 | LuCI | 已含 `luci-ssl`，未预装简体中文语言包 | 保留 `luci-ssl`，预装简体中文语言包 |
 | CPU 调频 | 默认使用 `schedutil` | 启动时将低于 816 MHz 的最低频率调至 816 MHz，保留调频策略和最高频率 |
@@ -47,7 +48,7 @@
 | `kernel.config`、`kernel.vermagic` | 查看最终内核配置及 OpenWrt 为内核模块生成的配置哈希 |
 | `*-rockchip-armv8-kmods.tar.gz` | 获取同次编译的内核模块备份 |
 
-构建时会核对 [R5S 配置](config/r5s.config)、内核 BTF 段和 NETKIT 等选项，并检查软件包清单及根文件系统中的 APK 公钥和源地址。
+构建时会核对 [R5S 配置](config/r5s.config)、内核 BTF 段、NETKIT 和 `NF_CONNTRACK_CHAIN_EVENTS` 等选项，并检查软件包清单、`nft_fullcone` 模块与用户态集成，以及根文件系统中的 APK 公钥和源地址。
 
 ## 刷机后验证与安装
 
@@ -97,3 +98,16 @@ apk add conntrack
 ```
 
 用 `conntrack -L` 查看连接，或用 `conntrack -E` 监听新建和销毁事件，按 Ctrl+C 停止。
+
+## FullCone NAT
+
+全新刷机或恢复出厂设置后，默认启用 IPv4 FullCone NAT（`fullcone=1`），IPv6 FullCone NAT 默认关闭（`fullcone6=0`）。可在 LuCI 的「网络 → 防火墙」中直接开关，保留配置升级会沿用已有防火墙设置。
+
+FullCone 对启用地址伪装的区域生效。已有 UDP 映射可接收来自其他外部地址和端口的流量，其他协议仍按普通地址伪装处理。配置了 `masq_src` 或 `masq_dest` 的区域继续使用普通地址伪装，以保留地址限制。若 `nft` 规则检查失败，firewall4 也会回退到普通地址伪装。
+
+通过 SSH 检查内核模块和实际生效的规则。默认 WAN 应同时出现 IPv4 的 `dstnat` 和 `srcnat` 两条 FullCone 规则。
+
+```sh
+lsmod | grep nft_fullcone
+nft list table inet fw4 | grep fullcone
+```

@@ -38,6 +38,36 @@ else
 fi
 grep -Fxq CONFIG_NETKIT=y "$KERNEL_CFG"
 
+# FullCone NAT (Linux 6.12 + nftables + firewall4 + LuCI)
+FULLCONE_DIR="${REPO_ROOT}/patches/fullcone"
+
+GENERIC_KERNEL_CFG="$OPENWRT_DIR/target/linux/generic/config-6.12"
+[[ -f "$GENERIC_KERNEL_CFG" && -d "$OPENWRT_DIR/target/linux/generic/hack-6.12" ]] || {
+  echo "Missing Linux 6.12 generic kernel tree in $OPENWRT_DIR" >&2
+  exit 1
+}
+cp -a "$FULLCONE_DIR/package" "$FULLCONE_DIR/target" "$OPENWRT_DIR/"
+
+# The kmod selects this option via KCONFIG when included in the image.
+if ! grep -qE '^(# )?CONFIG_NF_CONNTRACK_CHAIN_EVENTS(=| is not set)' "$GENERIC_KERNEL_CFG"; then
+  printf '\n# CONFIG_NF_CONNTRACK_CHAIN_EVENTS is not set\n' >> "$GENERIC_KERNEL_CFG"
+fi
+
+# Regenerate Makefile.in to include the new libnftnl expression.
+LIBNFTNL_MK="$OPENWRT_DIR/package/libs/libnftnl/Makefile"
+if ! grep -Fxq 'PKG_FIXUP:=autoreconf' "$LIBNFTNL_MK"; then
+  sed -i.bak 's/^PKG_INSTALL:=1$/PKG_FIXUP:=autoreconf\
+PKG_INSTALL:=1/' "$LIBNFTNL_MK"
+  rm -f "$LIBNFTNL_MK.bak"
+  grep -Fxq 'PKG_FIXUP:=autoreconf' "$LIBNFTNL_MK"
+fi
+
+for change in "$FULLCONE_DIR"/luci/*.patch; do
+  if ! git -C "$OPENWRT_DIR/feeds/luci" apply --reverse --check "$change" 2>/dev/null; then
+    git -C "$OPENWRT_DIR/feeds/luci" apply "$change"
+  fi
+done
+
 mkdir -p "$OPENWRT_DIR/files"
 cp -a "$REPO_ROOT/files/." "$OPENWRT_DIR/files/"
 

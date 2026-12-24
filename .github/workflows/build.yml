@@ -161,6 +161,7 @@ jobs:
             CONFIG_NET_NS=y \
             CONFIG_NETKIT=y \
             CONFIG_NF_CONNTRACK_EVENTS=y \
+            CONFIG_NF_CONNTRACK_CHAIN_EVENTS=y \
             CONFIG_NF_CT_NETLINK=m \
             CONFIG_DEBUG_INFO_BTF=y \
             CONFIG_FUNCTION_TRACER=y \
@@ -189,6 +190,18 @@ jobs:
           for file in etc/init.d/r5s-cpufreq etc/apk/keys/apk-repository.pem etc/apk/repositories.d/customfeeds.list; do
             cmp "files/$file" "$root/$file"
           done
+
+          # Verify FullCone NAT kernel module, nftables/libnftnl, firewall4 and LuCI integration.
+          test -n "$(find "$root/lib/modules" -name nft_fullcone.ko)"
+          grep -Fxq nft_fullcone "$root/etc/modules.d/nft-fullcone"
+          test -f "$root/usr/share/firewall4/templates/zone-fullcone.uc"
+          grep -q 'nft_try_fullcone' "$root/usr/share/ucode/fw4.uc"
+          grep -Eq '^[[:space:]]*option[[:space:]]+fullcone[[:space:]]+1[[:space:]]*$' "$root/etc/config/firewall"
+          grep -Eq '^[[:space:]]*option[[:space:]]+fullcone6[[:space:]]+0[[:space:]]*$' "$root/etc/config/firewall"
+          grep -q 'nft_fullcone' "$root/usr/share/rpcd/ucode/luci"
+          grep -Eq "hasSystemFeature\(['\"]fullcone['\"]\)" "$root/www/luci-static/resources/view/firewall/zones.js"
+          grep -aFq 'fullcone' "$root/usr/sbin/nft"
+          grep -aFq 'fullcone' "$root"/usr/lib/libnftnl.so.*
 
           openwrt_version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version_number"])' "$target/profiles.json")"
           [[ -n "$openwrt_version" ]] || { echo "Missing version_number in profiles.json" >&2; exit 1; }
@@ -278,6 +291,6 @@ jobs:
           name: OpenWrt ${{ inputs.openwrt_ref }} NanoPi R5S (BTF)
           body: |
             Linux ${{ needs.build.outputs.kernel }} · SquashFS · LuCI 简体中文
-            已检查内核 BTF 段、NETKIT 和 Honk 所需的内核模块清单。
+            已检查内核 BTF 段、NETKIT、FullCone NAT 和 Honk 所需的内核模块清单。
             刷机后请按 [README](${{ github.server_url }}/${{ github.repository }}/blob/${{ github.sha }}/README.md) 验证运行环境并安装 Honk。
           files: release_assets/*
