@@ -24,7 +24,7 @@
 | 时区与校时 | UTC，使用 OpenWrt NTP 池，接受 DHCP 下发的时间服务器 | 上海（`Asia/Shanghai`，UTC+8），仅启用 NTP 客户端，使用[预设的四个服务器](config/time-defaults.patch)，不接受 DHCP 下发的时间服务器 |
 | APK 软件源 | 使用官方源，已含 `apk-mbedtls` 和 `ca-bundle` | 保留官方源，另添加 [lauyv APK 源](https://github.com/lauyv/apk-repository)的 `latest/aarch64_generic` 通道及签名公钥 |
 
-自编译内核的 ABI 可能与官方内核不同。补装 `kmod-*` 时，优先使用同次构建的 `rockchip-armv8-kmods.tar.gz` 中的模块。
+自编译内核的 ABI 可能与官方内核不同。补装 `kmod-*` 时，优先使用同次构建的 `*-rockchip-armv8-kmods.tar.gz` 中的模块。
 
 ## 构建与下载
 
@@ -37,15 +37,15 @@
 
 只有发布任务具有仓库写权限。发布前会重新下载本次构建的附件并核验 SHA-256，发布标签指向触发构建的仓库提交。
 
-下载全部附件并放在同一目录，执行 `sha256sum -c sha256sums`。刷机使用 `*nanopi-r5s-squashfs-sysupgrade.img.gz`。排查问题时可对照同次构建的文件。
+下载全部附件并放在同一目录，执行 `sha256sum -c sha256sums`。产物文件名包含 OpenWrt 版本号（格式为 `openwrt-<OpenWrt 版本>-rockchip-armv8-*`），刷机使用 `*-friendlyarm_nanopi-r5s-squashfs-sysupgrade.img.gz`。排查问题时可对照同次构建的文件。
 
 | 文件 | 用途 |
 | --- | --- |
-| `firmware-info.txt` | 查看固件仓库提交、OpenWrt 提交、内核版本及构建链接 |
+| `firmware-info.txt` | 查看固件仓库提交、OpenWrt 版本与提交、内核版本及构建链接 |
 | `config.buildinfo`、`feeds.buildinfo`、`version.buildinfo` | 核对构建选项、软件源提交及 OpenWrt 版本 |
 | `profiles.json`、`*.manifest` | 查看设备镜像信息和软件包清单 |
 | `kernel.config`、`kernel.vermagic` | 查看最终内核配置及 OpenWrt 为内核模块生成的配置哈希 |
-| `rockchip-armv8-kmods.tar.gz` | 获取同次编译的内核模块备份 |
+| `*-rockchip-armv8-kmods.tar.gz` | 获取同次编译的内核模块备份 |
 
 构建时会核对 [R5S 配置](config/r5s.config)、内核 BTF 段和 NETKIT 等选项，并检查软件包清单及根文件系统中的 APK 公钥和源地址。
 

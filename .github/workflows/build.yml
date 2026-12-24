@@ -178,6 +178,7 @@ jobs:
           cp "$KERNEL_BUILD_DIR/.vermagic" release_assets/kernel.vermagic
 
       - name: Verify and package firmware
+        id: package
         run: |
           target=openwrt/bin/targets/rockchip/armv8
           root=openwrt/build_dir/target-aarch64_generic_musl/root-rockchip
@@ -189,32 +190,49 @@ jobs:
             cmp "files/$file" "$root/$file"
           done
 
+          openwrt_version="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["version_number"])' "$target/profiles.json")"
+          [[ -n "$openwrt_version" ]] || { echo "Missing version_number in profiles.json" >&2; exit 1; }
+          version_slug="$(printf '%s' "$openwrt_version" | tr '[:upper:]_ ' '[:lower:]--')"
+          expected_prefix="openwrt-${version_slug}-rockchip-armv8"
+          expected_manifest="$target/${expected_prefix}-friendlyarm_nanopi-r5s.manifest"
+          expected_image="$target/${expected_prefix}-friendlyarm_nanopi-r5s-squashfs-sysupgrade.img.gz"
+
           manifests=("$target"/*.manifest)
           [[ ${#manifests[@]} == 1 && -s ${manifests[0]} ]] || { echo "Expected one package manifest"; exit 1; }
+          [[ "${manifests[0]}" == "$expected_manifest" ]] || {
+            echo "Unexpected manifest filename: ${manifests[0]} (expected: $expected_manifest)" >&2
+            exit 1
+          }
           for pkg in apk-mbedtls luci-i18n-base-zh-cn $(sed -n 's/^CONFIG_PACKAGE_\(kmod-.*\)=y$/\1/p' config/r5s.config); do
             grep -q "^$pkg " "${manifests[0]}" || { echo "Missing package: $pkg"; exit 1; }
           done
 
           images=("$target"/*nanopi-r5s-squashfs-sysupgrade.img.gz)
           [[ ${#images[@]} == 1 && -s ${images[0]} ]] || { echo "Expected one R5S image"; exit 1; }
+          [[ "${images[0]}" == "$expected_image" ]] || {
+            echo "Unexpected image filename: ${images[0]} (expected: $expected_image)" >&2
+            exit 1
+          }
           # Rockchip appends sysupgrade metadata after gzip. Strip it only on stdout.
           openwrt/staging_dir/host/bin/fwtool -i /dev/null -T "${images[0]}" | gzip -t
           cp "${images[0]}" "${manifests[0]}" release_assets/
           cp "$target"/{config.buildinfo,feeds.buildinfo,version.buildinfo,profiles.json} release_assets/
           {
             echo "Firmware commit: $GITHUB_SHA"
+            echo "OpenWrt version: ${openwrt_version}"
             echo "OpenWrt commit: ${{ steps.source.outputs.commit }}"
             echo "Kernel: ${{ steps.kernel.outputs.version }}"
             echo "Build: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
           } > release_assets/firmware-info.txt
-          tar -czf release_assets/rockchip-armv8-kmods.tar.gz -C "$target" packages
+          tar -czf "release_assets/${expected_prefix}-kmods.tar.gz" -C "$target" packages
           (cd release_assets && sha256sum * > sha256sums)
+          echo "version-slug=${version_slug}" >> "$GITHUB_OUTPUT"
 
       - name: Upload workflow artifacts
         id: assets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: openwrt-r5s-${{ github.run_number }}-btf
+          name: openwrt-${{ steps.package.outputs.version-slug }}-r5s-${{ github.run_number }}-btf
           path: release_assets/*
           retention-days: 14
           if-no-files-found: error
